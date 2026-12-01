@@ -55,7 +55,8 @@ def _callback_path(path: str) -> str:
     return path
 
 
-def validate_redirect(redirect_uri: str) -> None:
+def validate_redirect(redirect_uri: str) -> int:
+    """Validate the registered loopback redirect and return its explicit port."""
     try:
         url = urlsplit(redirect_uri)
         _callback_path(url.path)
@@ -68,8 +69,10 @@ def validate_redirect(redirect_uri: str) -> None:
             or "\\" in redirect_uri
         ):
             raise ValueError
-        if url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port:
+        port = url.port
+        if url.scheme != "http" or url.hostname != "127.0.0.1" or not port:
             raise ValueError
+        return port
     except (ValueError, TypeError):
         raise ValueError(
             "Register an HTTP loopback redirect with the vendor using 127.0.0.1, an explicit port and callback path before running setup. localhost and external callbacks are not supported."
@@ -80,10 +83,10 @@ class LoopbackCallback:
     """Bind before displaying authorization; suppress request/code logging."""
 
     def __init__(self, redirect_uri: str, state: str):
-        validate_redirect(redirect_uri)
+        port = validate_redirect(redirect_uri)
         self.redirect_uri = redirect_uri
         self.state = state
-        self.code = None
+        self.code: str | None = None
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -111,7 +114,7 @@ class LoopbackCallback:
                 self.end_headers()
                 self.wfile.write(b"Authorization received. You may close this window.")
 
-        self.server = HTTPServer(("127.0.0.1", urlsplit(redirect_uri).port), Handler)
+        self.server = HTTPServer(("127.0.0.1", port), Handler)
         self.server.timeout = 1
 
     def __enter__(self):
