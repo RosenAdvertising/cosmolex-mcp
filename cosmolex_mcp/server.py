@@ -180,12 +180,7 @@ def _package_version() -> str:
     try:
         return distribution_version("cosmolex-mcp")
     except PackageNotFoundError:
-        try:
-            from cosmolex_mcp import __version__ as pkg_version
-
-            return pkg_version
-        except ImportError:
-            return "0.0.0+local"
+        return "0.0.0+local"
 
 
 mcp = SafeErrorMCPServer(
