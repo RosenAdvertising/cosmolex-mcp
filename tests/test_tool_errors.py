@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 import requests
+from mcp.types import CallToolResult, TextContent
 
 from cosmolex_mcp import client as client_module
 from cosmolex_mcp import server
@@ -85,8 +86,11 @@ class _FailedClient:
 def test_public_call_tool_preserves_safe_errors_without_transport(monkeypatch):
     monkeypatch.setattr(server, "_c", lambda: _FailedClient(RateLimited(120)))
     result = asyncio.run(server.mcp.call_tool("list_matters", {}))
+    assert isinstance(result, CallToolResult)
     assert result.is_error is True
-    assert result.content[0].text == (
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    assert content.text == (
         "Error executing tool list_matters: CosmoLex rate limit reached. Retry after 120 seconds."
     )
 

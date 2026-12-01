@@ -62,6 +62,7 @@ def test_envelope_items_are_defensively_capped_and_filters_are_preserved() -> No
 
     result = client._list("matters", page_size=2, clientId="client-id")
 
+    assert isinstance(result, dict)
     assert len(result["items"]) == 2
     assert result["totalCount"] == 8
     assert len(calls) == 1
