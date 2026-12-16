@@ -7,7 +7,9 @@
 **“How much time did we record on this matter?”** A Model Context Protocol (MCP) client can ask CosmoLex for the time entries.
 
 ```python
-list_time_entries(matter_id="00000000-0000-4000-8000-000000000001", page=1, page_size=25)
+list_time_entries(
+    matter_id="00000000-0000-4000-8000-000000000001", page=1, page_size=25
+)
 ```
 
 This synthetic result shows 1.5 hours on the only page.

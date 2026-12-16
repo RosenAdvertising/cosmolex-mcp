@@ -48,16 +48,8 @@ def boundary(monkeypatch):
         return prepare(request)
 
     monkeypatch.setattr(client.session, "prepare_request", record_prepare)
-    client.tm = SimpleNamespace(
-        is_expired=lambda: False, access_token="", refresh_token=""
-    )
-    client.api_endpoint = "https://example.invalid"
     client._token_valid = lambda: True
     client._headers = lambda: {}
-    client.access_token = ""
-    client._rate_waited = 0
-    client.timeout = 30
-    client._api_url = "https://example.invalid/v1"
 
     def factory():
         constructed.append(True)

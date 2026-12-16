@@ -47,9 +47,7 @@ def client_and_arguments(method):
     response = requests.Response()
     response.status_code = 200
     response._content = b'{"id": "normal-id", "success": true}'
-    request = Mock(return_value={"id": "normal-id", "success": True})
     send = Mock(return_value=response)
-    client._request = request
     client._send = send
     kwargs = {}
     for key, param in inspect.signature(getattr(client, method)).parameters.items():
@@ -75,7 +73,7 @@ def client_and_arguments(method):
         kwargs["name"] = "probe"
     if method.startswith("update_"):
         kwargs["name"] = "probe"
-    return client, kwargs, request, send
+    return client, kwargs, send
 
 
 @pytest.mark.parametrize(("method", "parameter"), CASES)
@@ -84,14 +82,13 @@ def client_and_arguments(method):
     ["", ".", "..", "a/../b", "%2e%2e", "a?b", "a#b", "a\\b", " ", "a\n", None, True],
 )
 def test_invalid_path_id_never_reaches_transport(method, parameter, value):
-    client, kwargs, request, send = client_and_arguments(method)
+    client, kwargs, send = client_and_arguments(method)
     kwargs[parameter] = value
     with pytest.raises(Exception) as caught:
         getattr(client, method)(**kwargs)
     error = caught.value
     assert parameter in str(error) or getattr(error, "field", None) == parameter
     assert "identifier" in str(error) or "identifier" in getattr(error, "expected", "")
-    request.assert_not_called()
     send.assert_not_called()
 
 
@@ -100,9 +97,9 @@ def test_invalid_path_id_never_reaches_transport(method, parameter, value):
     "value", ["normal-id", "550e8400-e29b-41d4-a716-446655440000", "123", 123]
 )
 def test_normal_path_id_reaches_transport(method, parameter, value):
-    client, kwargs, request, send = client_and_arguments(method)
+    client, kwargs, send = client_and_arguments(method)
     kwargs[parameter] = value
     getattr(client, method)(**kwargs)
-    calls = request.call_args_list + send.call_args_list
+    calls = send.call_args_list
     assert calls
     assert any(str(value) in str(call) for call in calls)
