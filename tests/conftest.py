@@ -75,7 +75,10 @@ def gold_adapter(monkeypatch, tmp_path):
                         client.session.request.side_effect = requests.Timeout(marker)
                         client._send = LCSClient._send.__get__(client)
                     else:
-                        vendor.responses[key] = (statuses[code], {"detail": marker, "code": marker})
+                        vendor.responses[key] = (
+                            statuses[code],
+                            {"detail": marker, "code": marker},
+                        )
                     try:
                         result = await session.call_tool("list_matters", {})
                         assert result.is_error
@@ -99,7 +102,8 @@ def gold_adapter(monkeypatch, tmp_path):
                     error_probe=error_probe,
                     stdio="cosmolex_mcp.server:main",
                     stdio_env={
-                        "HOME": str(tmp_path), "USERPROFILE": str(tmp_path),
+                        "HOME": str(tmp_path),
+                        "USERPROFILE": str(tmp_path),
                         "COSMOLEX_MCP_USE_KEYRING": "0",
                         "COSMOLEX_API_KEY": "synthetic",
                         "COSMOLEX_CLIENT_ID": "synthetic",

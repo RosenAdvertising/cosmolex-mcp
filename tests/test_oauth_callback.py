@@ -117,7 +117,11 @@ def test_real_setup_http_callback_end_to_end(
     original_print = builtins.print
 
     def observe_print(*args, **kwargs):
-        if len(args) == 1 and isinstance(args[0], str) and "response_type=code" in args[0]:
+        if (
+            len(args) == 1
+            and isinstance(args[0], str)
+            and "response_type=code" in args[0]
+        ):
             assert events == ["listening"]
             events.append("advertised")
             params.update(parse_qs(urlsplit(args[0]).query))

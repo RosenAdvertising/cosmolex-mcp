@@ -11,40 +11,75 @@ import pytest
 
 def billing_pages(vendor):
     """Two matters interleaved in firm lists, with a payment split across both."""
+
     def pages(path, first, second, matter=None):
         for page, rows in enumerate((first, second), 1):
-            vendor.responses[path, matter, page] = (200, {
-                "page": page, "pageSize": 200, "totalPages": 2,
-                "totalCount": len(first) + len(second), "items": rows,
-            })
+            vendor.responses[path, matter, page] = (
+                200,
+                {
+                    "page": page,
+                    "pageSize": 200,
+                    "totalPages": 2,
+                    "totalCount": len(first) + len(second),
+                    "items": rows,
+                },
+            )
 
     for matter, hours in (("east", [1, 2]), ("west", [4, 5])):
         vendor.responses["matters/" + matter, None, None] = (200, {"id": matter})
         pages(
             "time-entries",
-            [{"id": matter + "-1", "matterId": matter, "hours": hours[0], "billed": False}],
-            [{"id": matter + "-2", "matterId": matter, "hours": hours[1], "billed": False},
-             {"id": matter + "-3", "matterId": matter, "hours": 8, "billed": True}],
+            [
+                {
+                    "id": matter + "-1",
+                    "matterId": matter,
+                    "hours": hours[0],
+                    "billed": False,
+                }
+            ],
+            [
+                {
+                    "id": matter + "-2",
+                    "matterId": matter,
+                    "hours": hours[1],
+                    "billed": False,
+                },
+                {"id": matter + "-3", "matterId": matter, "hours": 8, "billed": True},
+            ],
             matter,
         )
-    pages("expense", [{"matterId": "west", "amount": "35.00"}],
-          [{"matterId": "east", "amount": "10.50"}])
+    pages(
+        "expense",
+        [{"matterId": "west", "amount": "35.00"}],
+        [{"matterId": "east", "amount": "10.50"}],
+    )
     pages(
         "invoices",
-        [{"id": "w1", "matterId": "west", "amount": "600.00", "balance": "500.00"},
-         {"id": "e1", "matterId": "east", "amount": "105.50", "balance": "50.00"}],
-        [{"id": "e2", "matterId": "east", "amount": "70.00", "balance": "0.00"},
-         {"id": "w2", "matterId": "west", "amount": "250.00", "balance": "175.00"}],
+        [
+            {"id": "w1", "matterId": "west", "amount": "600.00", "balance": "500.00"},
+            {"id": "e1", "matterId": "east", "amount": "105.50", "balance": "50.00"},
+        ],
+        [
+            {"id": "e2", "matterId": "east", "amount": "70.00", "balance": "0.00"},
+            {"id": "w2", "matterId": "west", "amount": "250.00", "balance": "175.00"},
+        ],
     )
     pages(
         "payments",
-        [{"id": "split", "allocations": [
-            {"invoiceId": "e1", "amount": "55.50"},
-            {"invoiceId": "w1", "amount": "100.00"},
-        ]}],
-        [{"id": "pay-2", "allocations": [{"invoiceId": "w2", "amount": "75.00"}]},
-         {"id": "pay-3", "allocations": [{"invoiceId": "e2", "amount": "70.00"}]},
-         {"id": "unapplied", "amount": "98.00", "allocations": []}],
+        [
+            {
+                "id": "split",
+                "allocations": [
+                    {"invoiceId": "e1", "amount": "55.50"},
+                    {"invoiceId": "w1", "amount": "100.00"},
+                ],
+            }
+        ],
+        [
+            {"id": "pay-2", "allocations": [{"invoiceId": "w2", "amount": "75.00"}]},
+            {"id": "pay-3", "allocations": [{"invoiceId": "e2", "amount": "70.00"}]},
+            {"id": "unapplied", "amount": "98.00", "allocations": []},
+        ],
     )
 
 
@@ -97,7 +132,8 @@ def reconcile(records, coverage, matter=None):
     if coverage == "partial":
         return None
     issued = {
-        row["id"]: row for row in records["list_invoices"]
+        row["id"]: row
+        for row in records["list_invoices"]
         if matter is None or row["matterId"] == matter
     }
     applied = {key: Decimal(0) for key in issued}
@@ -129,8 +165,11 @@ def test_reconcile_two_matters_and_firm_across_pages(gold_adapter):
                 times = rows["list_time_entries"]
                 assert {r["matterId"] for r in times} == {matter}
                 assert sum(r["hours"] for r in times if not r["billed"]) == hours
-                assert sum(Decimal(r["amount"]) for r in rows["list_expenses"]
-                           if r["matterId"] == matter) == Decimal(costs)
+                assert sum(
+                    Decimal(r["amount"])
+                    for r in rows["list_expenses"]
+                    if r["matterId"] == matter
+                ) == Decimal(costs)
                 totals = reconcile(rows, coverage, matter)
                 assert totals == tuple(map(Decimal, expected))
                 open_amounts.append(totals[2])
@@ -155,7 +194,9 @@ def test_interrupted_review_withholds_balance(gold_adapter, path):
             billing_pages(app.vendor)
             scope = "east" if path == "time-entries" else None
             app.vendor.responses[path, scope, 2] = (503, {"detail": "synthetic"})
-            rows, coverage = await read_workflow(app, "matter_billing_review", matter_id="east")
+            rows, coverage = await read_workflow(
+                app, "matter_billing_review", matter_id="east"
+            )
             assert coverage == "partial"
             assert reconcile(rows, coverage, "east") is None
             assert not app.mutations

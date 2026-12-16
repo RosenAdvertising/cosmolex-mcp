@@ -94,14 +94,33 @@ UNAVAILABLE = {
 
 # Keep unknown vendor requirements distinct from an empty required-field list.
 _CREATE_FIELDS = {
-    "matters": (["clientId"], [
-        "billingMethod", "dateOpened", "matterOwnerId", "areaOfLawId", "matterName",
-        "matterFileNumber", "notes", "matterTypeId",
-    ]),
-    "clients": (["name"], [
-        "displayName", "contactSalutation", "contactTitle", "entityName", "address1",
-        "clientAsEntity", "email", "secondaryEmail", "cellPhoneNumber",
-    ]),
+    "matters": (
+        ["clientId"],
+        [
+            "billingMethod",
+            "dateOpened",
+            "matterOwnerId",
+            "areaOfLawId",
+            "matterName",
+            "matterFileNumber",
+            "notes",
+            "matterTypeId",
+        ],
+    ),
+    "clients": (
+        ["name"],
+        [
+            "displayName",
+            "contactSalutation",
+            "contactTitle",
+            "entityName",
+            "address1",
+            "clientAsEntity",
+            "email",
+            "secondaryEmail",
+            "cellPhoneNumber",
+        ],
+    ),
     "contacts": (None, []),
     "time_entries": (["matterId"], []),
     "expenses": (["matterId"], []),
@@ -116,14 +135,18 @@ def writable_schema(entity: str) -> str:
     if entity not in _CREATE_FIELDS:
         raise ResourceError("VALIDATION_ERROR: Unknown entity. See the workflow guide.")
     required, optional = _CREATE_FIELDS[entity]
-    return json.dumps({
-        "entity": entity,
-        "input": "fields_json contains an object encoded as a JSON string.",
-        "known_create_requirements": required,
-        "known_writable_fields": (required or []) + optional,
-        "update": None if entity == "payments" else "Supply a record GUID and non-empty changes.",
-        "id_format": "Client and matter GUIDs. Obtain bankId from the web app.",
-        "date_format": "YYYY-MM-DD",
-        "enum_values": None,
-        "limits": "Partial schema. Null means unknown. Check firm-specific requirements and choices in CosmoLex.",
-    })
+    return json.dumps(
+        {
+            "entity": entity,
+            "input": "fields_json contains an object encoded as a JSON string.",
+            "known_create_requirements": required,
+            "known_writable_fields": (required or []) + optional,
+            "update": None
+            if entity == "payments"
+            else "Supply a record GUID and non-empty changes.",
+            "id_format": "Client and matter GUIDs. Obtain bankId from the web app.",
+            "date_format": "YYYY-MM-DD",
+            "enum_values": None,
+            "limits": "Partial schema. Null means unknown. Check firm-specific requirements and choices in CosmoLex.",
+        }
+    )

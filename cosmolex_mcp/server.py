@@ -80,16 +80,25 @@ PageSize = Annotated[
 
 
 MatterId = Annotated[str, Field(description="Matter GUID from list_matters.")]
-OptionalMatterId = Annotated[str | None, Field(description="Matter GUID from list_matters.")]
+OptionalMatterId = Annotated[
+    str | None, Field(description="Matter GUID from list_matters.")
+]
 ClientId = Annotated[str, Field(description="Client GUID from list_clients.")]
-OptionalClientId = Annotated[str | None, Field(description="Client GUID from list_clients.")]
+OptionalClientId = Annotated[
+    str | None, Field(description="Client GUID from list_clients.")
+]
 ContactId = Annotated[str, Field(description="Contact GUID from list_contacts.")]
-TimeEntryId = Annotated[str, Field(description="Time entry GUID from list_time_entries.")]
+TimeEntryId = Annotated[
+    str, Field(description="Time entry GUID from list_time_entries.")
+]
 ExpenseId = Annotated[str, Field(description="Expense GUID from list_expenses.")]
 InvoiceId = Annotated[str, Field(description="Invoice GUID from list_invoices.")]
-TransactionId = Annotated[str, Field(description="Transaction GUID from list_transactions.")]
+TransactionId = Annotated[
+    str, Field(description="Transaction GUID from list_transactions.")
+]
 FieldsJSON = Annotated[
-    str, Field(description="JSON object encoded as a string, using CosmoLex field names.")
+    str,
+    Field(description="JSON object encoded as a string, using CosmoLex field names."),
 ]
 
 READ = ToolAnnotations(
@@ -122,7 +131,9 @@ class SafeErrorMCPServer(MCPServer):
             if failure is not None:
                 message = _safe_failure_message(name, failure)
                 logger.info("tool_call_rejected reason=%s", failure.reason)
-            elif isinstance(exc, ToolError) and not isinstance(exc, UnexpectedToolError):
+            elif isinstance(exc, ToolError) and not isinstance(
+                exc, UnexpectedToolError
+            ):
                 if isinstance(exc.__cause__, ValidationError):
                     message = _schema_error_message(name, exc.__cause__)
                     logger.info("tool_call_rejected reason=invalid_schema_arguments")
@@ -133,9 +144,7 @@ class SafeErrorMCPServer(MCPServer):
                     )
                     logger.info("tool_call_rejected reason=unknown_tool")
                 else:
-                    message = (
-                        "VALIDATION_ERROR: Invalid tool arguments. Check the tool schema."
-                    )
+                    message = "VALIDATION_ERROR: Invalid tool arguments. Check the tool schema."
                     logger.info("tool_call_rejected reason=tool_error")
             else:
                 # Match SDK's masked client text; never format/log exception or cause.
@@ -168,7 +177,11 @@ def _safe_failure_message(tool_name: str, failure: SafeToolFailure) -> str:
     if isinstance(failure, (AuthorizationRejected, MissingConfiguration)):
         return "AUTH_FAILED: CosmoLex authorization is missing or expired. Re-run cosmolex-mcp-setup to reconnect."
     if isinstance(failure, RateLimited):
-        wait = "a short pause" if failure.retry_after is None else f"{failure.retry_after} seconds"
+        wait = (
+            "a short pause"
+            if failure.retry_after is None
+            else f"{failure.retry_after} seconds"
+        )
         return f"RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after {wait}."
     if isinstance(failure, RecordNotFound):
         lookup = LOOKUPS[tool_name]
@@ -176,7 +189,9 @@ def _safe_failure_message(tool_name: str, failure: SafeToolFailure) -> str:
     if isinstance(failure, InvalidJSONInput):
         return "VALIDATION_ERROR: Invalid fields_json. Supply a JSON object encoded as a string."
     if isinstance(failure, TransactionScopeRequired):
-        return "VALIDATION_ERROR: Missing transaction scope. Supply matter_id or bank_id."
+        return (
+            "VALIDATION_ERROR: Missing transaction scope. Supply matter_id or bank_id."
+        )
     if isinstance(failure, InvalidToolArgument):
         field = "fields_json" if failure.argument == "fields" else failure.argument
         return f"VALIDATION_ERROR: Invalid {field}. Supply {failure.expected}."
@@ -190,7 +205,11 @@ def _safe_failure_message(tool_name: str, failure: SafeToolFailure) -> str:
         return "TIMEOUT: CosmoLex request outcome is unknown. Check whether the operation completed in CosmoLex before retrying."
     if isinstance(failure, VendorHTTPFailure):
         if failure.status in (400, 422):
-            field = "fields_json" if tool_name.startswith(("create_", "update_")) else "arguments"
+            field = (
+                "fields_json"
+                if tool_name.startswith(("create_", "update_"))
+                else "arguments"
+            )
             return f"VALIDATION_ERROR: CosmoLex rejected the {field}. Check the request against the schema."
         return f"UPSTREAM_ERROR: CosmoLex returned HTTP {failure.status} ({failure.vendor_reason}). Check the result in CosmoLex before retrying."
     if isinstance(failure, InvalidVendorResponse):
@@ -226,7 +245,9 @@ def _resource_json(tool_name, read):
         raise ResourceError(_safe_failure_message(tool_name, exc)) from None
     except Exception:
         logger.error("resource_read_failed reason=unexpected_exception")
-        raise ResourceError("UPSTREAM_ERROR: CosmoLex resource could not be read. Try again later.") from None
+        raise ResourceError(
+            "UPSTREAM_ERROR: CosmoLex resource could not be read. Try again later."
+        ) from None
 
 
 def _expected_schema_shape(field: str, properties: dict) -> str:
@@ -306,7 +327,9 @@ def list_matters(
     page: PageNumber = 1,
     page_size: PageSize = DEFAULT_PAGE_SIZE,
     client_id: OptionalClientId = None,
-    matter_name: Annotated[str | None, Field(description="Matter name to match.")] = None,
+    matter_name: Annotated[
+        str | None, Field(description="Matter name to match.")
+    ] = None,
 ) -> str:
     """Return one page of matters filtered by client_id or matter_name."""
     return json.dumps(
@@ -338,9 +361,7 @@ def create_matter(fields_json: FieldsJSON) -> str:
 def update_matter(matter_id: MatterId, fields_json: FieldsJSON) -> str:
     """Update a matter by ID (GUID). Supply changes in fields_json."""
     return json.dumps(
-        _c().update_matter(
-            matter_id, **_fields(fields_json, target="matter_id")
-        ),
+        _c().update_matter(matter_id, **_fields(fields_json, target="matter_id")),
         indent=2,
     )
 
@@ -359,7 +380,9 @@ def list_clients(
     page: PageNumber = 1,
     page_size: PageSize = DEFAULT_PAGE_SIZE,
     name: Annotated[str | None, Field(description="Client name to match.")] = None,
-    display_name: Annotated[str | None, Field(description="Client display name to match.")] = None,
+    display_name: Annotated[
+        str | None, Field(description="Client display name to match.")
+    ] = None,
 ) -> str:
     """Return one page of clients filtered by name or display_name."""
     return json.dumps(
@@ -391,9 +414,7 @@ def create_client(fields_json: FieldsJSON) -> str:
 def update_client(client_id: ClientId, fields_json: FieldsJSON) -> str:
     """Update a client by ID (GUID). Supply changes in fields_json."""
     return json.dumps(
-        _c().update_client(
-            client_id, **_fields(fields_json, target="client_id")
-        ),
+        _c().update_client(client_id, **_fields(fields_json, target="client_id")),
         indent=2,
     )
 
@@ -429,9 +450,7 @@ def create_contact(fields_json: FieldsJSON) -> str:
 def update_contact(contact_id: ContactId, fields_json: FieldsJSON) -> str:
     """Update a contact by ID (GUID)."""
     return json.dumps(
-        _c().update_contact(
-            contact_id, **_fields(fields_json, target="contact_id")
-        ),
+        _c().update_contact(contact_id, **_fields(fields_json, target="contact_id")),
         indent=2,
     )
 
@@ -519,9 +538,7 @@ def create_expense(fields_json: FieldsJSON) -> str:
 def update_expense(expense_id: ExpenseId, fields_json: FieldsJSON) -> str:
     """Update an expense card by ID (GUID)."""
     return json.dumps(
-        _c().update_expense(
-            expense_id, **_fields(fields_json, target="expense_id")
-        ),
+        _c().update_expense(expense_id, **_fields(fields_json, target="expense_id")),
         indent=2,
     )
 
@@ -557,9 +574,7 @@ def create_invoice(fields_json: FieldsJSON) -> str:
 def update_invoice(invoice_id: InvoiceId, fields_json: FieldsJSON) -> str:
     """Update an invoice by ID (GUID)."""
     return json.dumps(
-        _c().update_invoice(
-            invoice_id, **_fields(fields_json, target="invoice_id")
-        ),
+        _c().update_invoice(invoice_id, **_fields(fields_json, target="invoice_id")),
         indent=2,
     )
 
@@ -591,7 +606,9 @@ def create_payment(fields_json: FieldsJSON) -> str:
 @mcp.tool(title="List transactions", annotations=READ)
 def list_transactions(
     matter_id: OptionalMatterId = None,
-    bank_id: Annotated[str | None, Field(description="Bank ID from the CosmoLex web app.")] = None,
+    bank_id: Annotated[
+        str | None, Field(description="Bank ID from the CosmoLex web app.")
+    ] = None,
     page: PageNumber = 1,
     page_size: PageSize = DEFAULT_PAGE_SIZE,
 ) -> str:
@@ -641,7 +658,9 @@ def delete_transaction(transaction_id: TransactionId) -> str:
 
 
 @mcp.tool(title="List documents", annotations=READ)
-def list_documents(page: PageNumber = 1, page_size: PageSize = DEFAULT_PAGE_SIZE) -> str:
+def list_documents(
+    page: PageNumber = 1, page_size: PageSize = DEFAULT_PAGE_SIZE
+) -> str:
     """Return one page of document metadata. Filter locally. A full page may have unknown coverage."""
     return json.dumps(_c().list_documents(page=page, page_size=page_size), indent=2)
 
@@ -667,7 +686,9 @@ def get_user(
 
 
 @mcp.tool(title="List text shortcuts", annotations=READ)
-def list_text_shortcuts(page: PageNumber = 1, page_size: PageSize = DEFAULT_PAGE_SIZE) -> str:
+def list_text_shortcuts(
+    page: PageNumber = 1, page_size: PageSize = DEFAULT_PAGE_SIZE
+) -> str:
     """Return one page of text shortcuts if authorized. Filter locally."""
     return json.dumps(
         _c().list_text_shortcuts(page=page, page_size=page_size), indent=2
@@ -697,23 +718,35 @@ def get_codes(matter_id: MatterId) -> str:
 
 
 @mcp.resource(
-    "cosmolex://users", name="users", title="Firm users", mime_type="application/json",
+    "cosmolex://users",
+    name="users",
+    title="Firm users",
+    mime_type="application/json",
     description=f"Firm users and timekeepers, first page, up to {RESOURCE_LIMIT} across statuses.",
 )
 def users_resource() -> str:
-    return _resource_json("list_users", lambda: _c().list_users(page=1, page_size=RESOURCE_LIMIT))
+    return _resource_json(
+        "list_users", lambda: _c().list_users(page=1, page_size=RESOURCE_LIMIT)
+    )
 
 
 @mcp.resource(
-    "cosmolex://clients", name="clients", title="Firm clients", mime_type="application/json",
+    "cosmolex://clients",
+    name="clients",
+    title="Firm clients",
+    mime_type="application/json",
     description=f"Clients, first page, up to {RESOURCE_LIMIT} across statuses.",
 )
 def clients_resource() -> str:
-    return _resource_json("list_clients", lambda: _c().list_clients(page=1, page_size=RESOURCE_LIMIT))
+    return _resource_json(
+        "list_clients", lambda: _c().list_clients(page=1, page_size=RESOURCE_LIMIT)
+    )
 
 
 @mcp.resource(
-    "cosmolex://capabilities", name="capabilities", title="Server capabilities",
+    "cosmolex://capabilities",
+    name="capabilities",
+    title="Server capabilities",
     mime_type="application/json",
 )
 async def capabilities_resource() -> str:
@@ -736,24 +769,28 @@ async def capabilities_resource() -> str:
         for prompt in await mcp.list_prompts()
     }
     resources = sorted(str(item.uri) for item in await mcp.list_resources())
-    return json.dumps({
-        "name": mcp.name,
-        "version": mcp.version,
-        "counts": {
-            **{key: counts[key] for key in "RWD"},
-            "U": len(UNAVAILABLE),
-            "prompts": len(prompts),
-            "resources": len(resources),
-        },
-        "tools": tools,
-        "prompts": prompts,
-        "resources": resources,
-        "unavailable": sorted(UNAVAILABLE),
-    })
+    return json.dumps(
+        {
+            "name": mcp.name,
+            "version": mcp.version,
+            "counts": {
+                **{key: counts[key] for key in "RWD"},
+                "U": len(UNAVAILABLE),
+                "prompts": len(prompts),
+                "resources": len(resources),
+            },
+            "tools": tools,
+            "prompts": prompts,
+            "resources": resources,
+            "unavailable": sorted(UNAVAILABLE),
+        }
+    )
 
 
 @mcp.resource(
-    "cosmolex://guide/workflows", name="workflows", title="CosmoLex workflows",
+    "cosmolex://guide/workflows",
+    name="workflows",
+    title="CosmoLex workflows",
     mime_type="text/markdown",
 )
 def workflow_guide() -> str:
@@ -804,7 +841,9 @@ matters, clients, contacts, time_entries, expenses, invoices, payments or transa
 
 
 @mcp.resource(
-    "cosmolex://reference/safety", name="safety", title="Access and safety",
+    "cosmolex://reference/safety",
+    name="safety",
+    title="Access and safety",
     mime_type="text/markdown",
 )
 def safety_resource() -> str:
@@ -841,11 +880,15 @@ and trust accounting also have no tools. Use CosmoLex directly for those feature
 
 | Operation | Reason and alternative |
 |---|---|
-""" + "\n".join(f"| `{name}` | {reason} |" for name, reason in sorted(UNAVAILABLE.items()))
+""" + "\n".join(
+        f"| `{name}` | {reason} |" for name, reason in sorted(UNAVAILABLE.items())
+    )
 
 
 @mcp.resource(
-    "cosmolex://security-notes", name="security-notes", title="Security notes",
+    "cosmolex://security-notes",
+    name="security-notes",
+    title="Security notes",
     mime_type="text/markdown",
 )
 def security_notes_resource() -> str:
@@ -854,7 +897,9 @@ def security_notes_resource() -> str:
 
 
 mcp.resource(
-    "cosmolex://schema/{entity}", name="schema", title="Write field reference",
+    "cosmolex://schema/{entity}",
+    name="schema",
+    title="Write field reference",
     description="Known fields and ID formats for a writable entity.",
     mime_type="application/json",
 )(writable_schema)

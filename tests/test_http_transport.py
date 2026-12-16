@@ -148,7 +148,8 @@ def test_read_tool_runs_against_the_vendor_send_mock(monkeypatch) -> None:
     result = _result(response)
     assert result["isError"] is False
     assert json.loads(result["content"][0]["text"]) == {
-        **vendor_payload, "meta": {"returned": 1, "requested_limit": 25, "has_more": False}
+        **vendor_payload,
+        "meta": {"returned": 1, "requested_limit": 25, "has_more": False},
     }
 
 

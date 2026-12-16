@@ -584,7 +584,9 @@ class LCSClient:
             raise InvalidToolArgument("page", "an integer greater than or equal to 1")
         if not 1 <= page_size <= MAX_PAGE_SIZE:
             logger.warning("list_request_rejected reason=page_size_out_of_range")
-            raise InvalidToolArgument("page_size", f"an integer from 1 to {MAX_PAGE_SIZE}")
+            raise InvalidToolArgument(
+                "page_size", f"an integer from 1 to {MAX_PAGE_SIZE}"
+            )
         query: dict = {"page": page, "pageSize": page_size}
         query.update({k: v for k, v in params.items() if v is not None})
         data = self._json_or_raise(self._send("GET", resource, params=query))

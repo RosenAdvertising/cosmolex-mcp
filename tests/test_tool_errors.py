@@ -104,7 +104,9 @@ def test_retired_tool_returns_unsupported_with_safety_reference():
 def test_unsupported_capability_and_write_json_errors_are_actionable(monkeypatch):
     with pytest.raises(UnsupportedCapability, match="bank enumeration"):
         object.__new__(LCSClient).list_banks()
-    assert "list_banks" not in {tool.name for tool in asyncio.run(server.mcp.list_tools())}
+    assert "list_banks" not in {
+        tool.name for tool in asyncio.run(server.mcp.list_tools())
+    }
 
     monkeypatch.setattr(
         server,
@@ -206,7 +208,12 @@ def test_http_failure_sanitizes_vendor_reason_and_retry_after(monkeypatch):
             None,
             "VALIDATION_ERROR: CosmoLex rejected the arguments. Check the request against the schema.",
         ),
-        (429, {}, "300", "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after 300 seconds."),
+        (
+            429,
+            {},
+            "300",
+            "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after 300 seconds.",
+        ),
         (
             429,
             {},
