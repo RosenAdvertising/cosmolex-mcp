@@ -46,7 +46,13 @@ def test_bare_list_is_single_request_and_never_exceeds_page_size() -> None:
 
     result = client._list("documents", page=2, page_size=3)
 
-    assert result == [{"id": 0}, {"id": 1}, {"id": 2}]
+    assert result["items"] == [{"id": 0}, {"id": 1}, {"id": 2}]
+    assert result["meta"] == {
+        "returned": 3,
+        "requested_limit": 3,
+        "has_more": None,
+        "truncated": True,
+    }
     assert len(calls) == 1
     assert calls[0]["params"] == {"page": 2, "pageSize": 3}
 
@@ -124,3 +130,32 @@ def test_fields_validation_and_transaction_guard_emit_pii_free_reason_logs(
     assert "tool_input_rejected reason=fields_json_not_object" in caplog.text
     assert "list_request_rejected reason=missing_transaction_scope" in caplog.text
     assert person not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("payload", "has_more", "next_page"),
+    [
+        ({"items": [], "totalPages": 0}, False, None),
+        ({"items": [{"id": 1}], "totalPages": 2}, True, 2),
+        ({"items": [{"id": 1}], "totalCount": 1}, False, None),
+        ({"items": [{"id": 1}], "totalCount": 3}, True, 2),
+        ([{"id": 1}], False, None),
+        ([{"id": 1}, {"id": 2}], None, None),
+    ],
+)
+def test_paging_metadata_distinguishes_unknown_and_final_pages(
+    payload, has_more, next_page
+):
+    client, _ = _client_with_response(payload)
+    page = client.list_documents(page=1, page_size=2)
+    assert page["meta"]["has_more"] is has_more
+    assert page["meta"].get("next_page") == next_page
+    assert page["meta"]["returned"] == len(page["items"])
+    assert page["meta"]["requested_limit"] == 2
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"items": "unexpected"}])
+def test_malformed_page_is_not_an_empty_result(payload):
+    client, _ = _client_with_response(payload)
+    with pytest.raises(client_module.InvalidVendorResponse):
+        client.list_invoices()

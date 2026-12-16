@@ -1,4 +1,4 @@
-"""Offline reproductions of PUBLIC6 findings through real MCP/setup boundaries."""
+"""Offline tests for access controls at the MCP and setup boundaries."""
 
 from cosmolex_mcp import credentials, private_storage
 from cosmolex_mcp.endpoint_validation import vendor_endpoint, LCS_HOSTS

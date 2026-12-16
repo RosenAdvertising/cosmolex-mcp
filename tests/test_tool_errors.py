@@ -19,6 +19,7 @@ from cosmolex_mcp.client import (
     MissingConfiguration,
     RateLimited,
     RecordNotFound,
+    UnsupportedCapability,
     VendorHTTPFailure,
 )
 from tests.test_spec_2026_07_28 import _post_modern, _result
@@ -38,33 +39,33 @@ def _call(tool: str = "list_matters", arguments: dict[str, Any] | None = None):
             MissingConfiguration(
                 "COSMOLEX_API_KEY is not set. Run cosmolex-mcp-setup."
             ),
-            "Error executing tool list_matters: COSMOLEX_API_KEY is not set. Run cosmolex-mcp-setup.",
+            "AUTH_FAILED: CosmoLex authorization is missing or expired. Re-run cosmolex-mcp-setup to reconnect.",
         ),
         (
             AuthorizationRejected(
                 "CosmoLex authorization expired or was rejected. Re-run cosmolex-mcp-setup to reconnect."
             ),
-            "Error executing tool list_matters: CosmoLex authorization expired or was rejected. Re-run cosmolex-mcp-setup to reconnect.",
+            "AUTH_FAILED: CosmoLex authorization is missing or expired. Re-run cosmolex-mcp-setup to reconnect.",
         ),
         (
             VendorHTTPFailure(502, "internal_error"),
-            "Error executing tool list_matters: CosmoLex returned HTTP 502: vendor service error.",
+            "UPSTREAM_ERROR: CosmoLex returned HTTP 502 (vendor service error). Check the result in CosmoLex before retrying.",
         ),
         (
             VendorHTTPFailure(418, "person@example.test?token=secret"),
-            "Error executing tool list_matters: CosmoLex returned HTTP 418: request failed.",
+            "UPSTREAM_ERROR: CosmoLex returned HTTP 418 (request failed). Check the result in CosmoLex before retrying.",
         ),
         (
             RateLimited(17),
-            "Error executing tool list_matters: CosmoLex rate limit reached. Retry after 17 seconds.",
+            "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after 17 seconds.",
         ),
         (
             InvalidToolArgument("page", "an integer greater than or equal to 1"),
-            "Error executing tool list_matters: Invalid argument 'page': expected an integer greater than or equal to 1.",
+            "VALIDATION_ERROR: Invalid page. Supply an integer greater than or equal to 1.",
         ),
         (
             RecordNotFound("matters record was not found."),
-            "Error executing tool list_matters: matters record was not found.",
+            "NOT_FOUND: CosmoLex record was not found. Check the identifier with list_matters.",
         ),
     ],
 )
@@ -91,17 +92,28 @@ def test_public_call_tool_preserves_safe_errors_without_transport(monkeypatch):
     content = result.content[0]
     assert isinstance(content, TextContent)
     assert content.text == (
-        "Error executing tool list_matters: CosmoLex rate limit reached. Retry after 120 seconds."
+        "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after 120 seconds."
+    )
+
+
+def test_retired_tool_returns_unsupported_with_safety_reference():
+    result = asyncio.run(server.mcp.call_tool("list_banks", {}))
+    assert isinstance(result, CallToolResult)
+    assert result.is_error is True
+    assert len(result.content) == 1
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    assert content.text == (
+        "UNSUPPORTED: Unknown tool. Check cosmolex://reference/safety for alternatives."
     )
 
 
 def test_unsupported_capability_and_write_json_errors_are_actionable(monkeypatch):
-    monkeypatch.setattr(server, "_c", lambda: object.__new__(LCSClient))
-    unsupported = _call("list_banks")
-    assert unsupported["isError"] is True
-    assert unsupported["content"][0]["text"] == (
-        "Error executing tool list_banks: list_banks (bank enumeration) is not available in the ProfitSolv LCS /v1 Integration API."
-    )
+    with pytest.raises(UnsupportedCapability, match="bank enumeration"):
+        object.__new__(LCSClient).list_banks()
+    assert "list_banks" not in {
+        tool.name for tool in asyncio.run(server.mcp.list_tools())
+    }
 
     monkeypatch.setattr(
         server,
@@ -113,7 +125,7 @@ def test_unsupported_capability_and_write_json_errors_are_actionable(monkeypatch
     )
     assert malformed["isError"] is True
     assert malformed["content"][0]["text"] == (
-        "Error executing tool create_matter: fields_json must be a JSON object"
+        "VALIDATION_ERROR: Invalid fields_json. Supply a JSON object encoded as a string."
     )
     assert "person@example.test" not in malformed["content"][0]["text"]
 
@@ -122,7 +134,7 @@ def test_schema_failure_names_field_and_expected_shape():
     result = _call("list_matters", {"page_size": 201})
     assert result["isError"] is True
     assert result["content"][0]["text"] == (
-        "Error executing tool list_matters: Invalid arguments: page_size (expected an integer from 1 to 200)."
+        "VALIDATION_ERROR: Invalid arguments. Check page_size (expected an integer from 1 to 200)."
     )
     assert "201" not in result["content"][0]["text"]
 
@@ -174,19 +186,19 @@ def test_http_failure_sanitizes_vendor_reason_and_retry_after(monkeypatch):
             401,
             {"detail": "Private Person person@example.invalid"},
             None,
-            "CosmoLex authorization expired or was rejected. Re-run cosmolex-mcp-setup to reconnect.",
+            "AUTH_FAILED: CosmoLex authorization is missing or expired. Re-run cosmolex-mcp-setup to reconnect.",
         ),
         (
             403,
             {"detail": "Private Person person@example.invalid"},
             None,
-            "CosmoLex access denied: the connected account lacks permission for this action (or the authorization expired; re-run cosmolex-mcp-setup if so).",
+            "PERMISSION_DENIED: CosmoLex access denied. Check the account role and OAuth permissions.",
         ),
         (
             404,
             {"detail": "Private Person person@example.invalid"},
             None,
-            "CosmoLex resource was not found. Check the requested record.",
+            "NOT_FOUND: CosmoLex record was not found. Check the identifier with list_matters.",
         ),
         (
             500,
@@ -195,27 +207,32 @@ def test_http_failure_sanitizes_vendor_reason_and_retry_after(monkeypatch):
                 "detail": "Private Person person@example.invalid",
             },
             None,
-            "CosmoLex returned HTTP 500: vendor service error.",
+            "UPSTREAM_ERROR: CosmoLex returned HTTP 500 (vendor service error). Check the result in CosmoLex before retrying.",
         ),
         (
             400,
             {"code": "Private Person person@example.invalid"},
             None,
-            "CosmoLex returned HTTP 400: request failed.",
+            "VALIDATION_ERROR: CosmoLex rejected the arguments. Check the request against the schema.",
         ),
-        (429, {}, "300", "CosmoLex rate limit reached. Retry after 300 seconds."),
+        (
+            429,
+            {},
+            "300",
+            "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after 300 seconds.",
+        ),
         (
             429,
             {},
             "person@example.invalid",
-            "CosmoLex rate limit reached. Retry after a short pause.",
+            "RATE_LIMITED: CosmoLex rate limit reached without retry. Retry after a short pause.",
         ),
     ],
 )
 def test_actual_http_failures_through_dispatch(
     monkeypatch, caplog, status, payload, retry, message
 ):
-    from tests.test_canary_fixes import _client_with_response, _response
+    from tests.test_client_paging import _client_with_response, _response
 
     client, _ = _client_with_response([])
     response = _response(payload)
@@ -227,9 +244,7 @@ def test_actual_http_failures_through_dispatch(
     with caplog.at_level(logging.INFO):
         result = _call()
     assert result["isError"] is True
-    assert (
-        result["content"][0]["text"] == f"Error executing tool list_matters: {message}"
-    )
+    assert result["content"][0]["text"] == message
     assert "person@example.invalid" not in str(result) + caplog.text
 
 
@@ -238,7 +253,7 @@ def test_nullable_schema_argument_has_concrete_shape():
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == "Error executing tool list_matters: Invalid arguments: client_id (expected a string or null)."
+        == "VALIDATION_ERROR: Invalid arguments. Check client_id (expected a string or null)."
     )
 
 
@@ -260,7 +275,7 @@ def test_unknown_failure_with_known_cause_stays_masked(monkeypatch, caplog):
 
 
 def test_oauth_refresh_rejection_is_safe_at_dispatch(monkeypatch):
-    from tests.test_canary_fixes import _response
+    from tests.test_client_paging import _response
 
     client = object.__new__(LCSClient)
     client._tokens = {"refresh_token": "test-refresh-placeholder"}
@@ -280,12 +295,12 @@ def test_oauth_refresh_rejection_is_safe_at_dispatch(monkeypatch):
     assert post_calls[0]["timeout"] == 30
     assert (
         result["content"][0]["text"]
-        == "Error executing tool list_matters: CosmoLex authorization expired or was rejected. Re-run cosmolex-mcp-setup to reconnect."
+        == "AUTH_FAILED: CosmoLex authorization is missing or expired. Re-run cosmolex-mcp-setup to reconnect."
     )
 
 
 def test_missing_record_and_known_404_record_quirk(monkeypatch):
-    from tests.test_canary_fixes import _client_with_response, _response
+    from tests.test_client_paging import _client_with_response, _response
 
     client, _ = _client_with_response([])
     response = _response({"error": "missing", "id": "private-record"})
@@ -296,7 +311,7 @@ def test_missing_record_and_known_404_record_quirk(monkeypatch):
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == "Error executing tool get_matter: matters record was not found."
+        == "NOT_FOUND: CosmoLex record was not found. Check the identifier with list_matters."
     )
     response._content = b'{"id":"valid-record","name":"Example"}'
     found = _call("get_matter", {"matter_id": "valid-record"})
@@ -304,7 +319,7 @@ def test_missing_record_and_known_404_record_quirk(monkeypatch):
 
 
 def test_unreadable_vendor_response_has_safe_recovery(monkeypatch):
-    from tests.test_canary_fixes import _client_with_response, _response
+    from tests.test_client_paging import _client_with_response, _response
 
     client, _ = _client_with_response([])
     response = _response({})
@@ -315,7 +330,7 @@ def test_unreadable_vendor_response_has_safe_recovery(monkeypatch):
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == "Error executing tool list_matters: CosmoLex returned an unreadable response. Check the result in CosmoLex before retrying."
+        == "UPSTREAM_ERROR: CosmoLex returned an unreadable response. Check the result in CosmoLex before retrying."
     )
 
 
@@ -338,7 +353,7 @@ def test_transport_failure_does_not_invite_blind_write_retry(monkeypatch, caplog
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == "Error executing tool create_matter: CosmoLex request outcome is unknown. Check whether the operation completed in CosmoLex before retrying."
+        == "TIMEOUT: CosmoLex request outcome is unknown. Check whether the operation completed in CosmoLex before retrying."
     )
     assert "person@example.invalid" not in caplog.text
     assert "vendor.invalid" not in caplog.text
@@ -386,17 +401,17 @@ def test_timeout_and_connection_errors_are_safe_by_operation_kind(
     args = {"fields_json": "{}"} if tool == "create_matter" else {}
     result = _call(tool, args)
     assert result["isError"] is True
-    assert result["content"][0]["text"] == f"Error executing tool {tool}: {expected}"
+    assert result["content"][0]["text"] == f"TIMEOUT: {expected}"
     assert "private.invalid" not in str(result)
 
 
 def test_403_has_permission_guidance_and_401_has_reconnect_guidance(monkeypatch):
-    from tests.test_canary_fixes import _client_with_response, _response
+    from tests.test_client_paging import _client_with_response, _response
 
     client, _ = _client_with_response([])
     for code, detail in (
-        (401, "authorization expired or was rejected"),
-        (403, "access denied: the connected account lacks permission"),
+        (401, "Re-run cosmolex-mcp-setup"),
+        (403, "Check the account role and OAuth permissions"),
     ):
         response = _response({"detail": "private user secret"})
         response.status_code = code
@@ -464,7 +479,7 @@ def test_http_call_timeout_and_no_retry_after_sleep(monkeypatch):
 
 
 def test_http_200_error_envelope_is_not_reported_as_success(monkeypatch):
-    from tests.test_canary_fixes import _client_with_response, _response
+    from tests.test_client_paging import _client_with_response, _response
 
     client, _ = _client_with_response([])
     response = _response({"success": False, "detail": "private vendor text"})
@@ -473,7 +488,7 @@ def test_http_200_error_envelope_is_not_reported_as_success(monkeypatch):
     result = _call("create_matter", {"fields_json": "{}"})
     assert result["isError"] is True
     assert result["content"][0]["text"] == (
-        "Error executing tool create_matter: CosmoLex returned HTTP 200: vendor service error."
+        "UPSTREAM_ERROR: CosmoLex returned HTTP 200 (vendor service error). Check the result in CosmoLex before retrying."
     )
     assert "private vendor text" not in str(result)
 
@@ -491,7 +506,8 @@ def test_resource_failure_boundary_keeps_client_text_and_logs_safe(monkeypatch, 
             _post_modern("resources/read", {"uri": "cosmolex://users"})
         )
     text = response.text
-    assert "Run setup safely." in text
+    assert "AUTH_FAILED" in text and "Re-run cosmolex-mcp-setup" in text
+    assert "Run setup safely." not in text
     assert "unexpected_exception" not in caplog.text
     assert "MissingConfiguration" not in caplog.text
 
@@ -516,7 +532,7 @@ def test_oauth_post_transport_failure_has_unknown_outcome_at_dispatch(
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == "Error executing tool list_matters: CosmoLex authorization request outcome is unknown. Check whether authorization completed before retrying."
+        == "TIMEOUT: CosmoLex authorization request outcome is unknown. Check whether authorization completed before retrying."
     )
     assert len(calls) == 1 and calls[0]["timeout"] == 30
 
@@ -541,7 +557,7 @@ def test_authorization_code_transport_failure_is_safe(monkeypatch):
 
 @pytest.mark.parametrize("operation", ["list", "detail"])
 def test_successful_records_may_contain_title_and_message(monkeypatch, operation):
-    from tests.test_canary_fixes import _response
+    from tests.test_client_paging import _response
 
     record = {"id": "record", "title": "Case title", "message": "Record note"}
     response = _response(record)
@@ -557,7 +573,7 @@ def test_successful_records_may_contain_title_and_message(monkeypatch, operation
 
 @pytest.mark.parametrize("tool", ["get_matter", "delete_matter"])
 def test_explicit_false_response_is_an_error_for_detail_and_delete(monkeypatch, tool):
-    from tests.test_canary_fixes import _response
+    from tests.test_client_paging import _response
 
     response = _response({"success": False, "detail": "PRIVATE_SENTINEL"})
     client = object.__new__(LCSClient)
@@ -567,5 +583,5 @@ def test_explicit_false_response_is_an_error_for_detail_and_delete(monkeypatch, 
     assert result["isError"] is True
     assert (
         result["content"][0]["text"]
-        == f"Error executing tool {tool}: CosmoLex returned HTTP 200: vendor service error."
+        == "UPSTREAM_ERROR: CosmoLex returned HTTP 200 (vendor service error). Check the result in CosmoLex before retrying."
     )

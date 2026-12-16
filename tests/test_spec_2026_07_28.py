@@ -163,14 +163,19 @@ def test_cacheable_results_are_complete_private_and_deterministic() -> None:
     first_names = [tool["name"] for tool in first_tools["tools"]]
     second_names = [tool["name"] for tool in second_tools["tools"]]
     assert first_names == second_names
-    assert len(first_names) == 86
+    assert len(first_names) == 43
     assert len(prompts["prompts"]) == 3
     assert [item["uri"] for item in resources["resources"]] == [
         "cosmolex://users",
         "cosmolex://clients",
+        "cosmolex://capabilities",
+        "cosmolex://guide/workflows",
+        "cosmolex://reference/safety",
         "cosmolex://security-notes",
     ]
-    assert templates["resourceTemplates"] == []
+    assert [t["uriTemplate"] for t in templates["resourceTemplates"]] == [
+        "cosmolex://schema/{entity}"
+    ]
 
     for tool in first_tools["tools"]:
         assert tool["inputSchema"]["type"] == "object"
@@ -210,7 +215,7 @@ def test_tool_schema_rejects_out_of_range_page_size_as_complete_error() -> None:
     assert result["resultType"] == "complete"
     assert (
         result["content"][0]["text"]
-        == "Error executing tool list_matters: Invalid arguments: page_size (expected an integer from 1 to 200)."
+        == "VALIDATION_ERROR: Invalid arguments. Check page_size (expected an integer from 1 to 200)."
     )
 
 
