@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 from mcp.client import ClientSession
 from mcp.client._memory import InMemoryTransport
+from mcp.types import TextContent
 import pytest
 import requests
 
@@ -44,6 +45,7 @@ def gold_adapter(monkeypatch, tmp_path):
         tools = await server.mcp.list_tools()
         reads = {}
         for tool in tools:
+            assert tool.annotations is not None, tool.name
             if tool.annotations.read_only_hint:
                 props = tool.input_schema["properties"]
                 reads[tool.name] = {
@@ -82,7 +84,9 @@ def gold_adapter(monkeypatch, tmp_path):
                     try:
                         result = await session.call_tool("list_matters", {})
                         assert result.is_error
-                        return result.content[0].text
+                        block = result.content[0]
+                        assert isinstance(block, TextContent)
+                        return block.text
                     finally:
                         vendor.responses.pop(key, None)
                         client._send = vendor.send

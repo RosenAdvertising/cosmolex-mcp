@@ -39,6 +39,7 @@ def test_live_inventory_and_effects():
         assert tool.title and all(p.get("description") for p in schema.values())
         assert "confirm" not in schema
         ann = tool.annotations
+        assert ann is not None, tool.name
         read = tool.name.startswith(("list_", "get_"))
         delete = tool.name.startswith("delete_")
         post = tool.name in {"create_payment", "create_transaction"}
@@ -65,10 +66,11 @@ def test_live_inventory_and_effects():
     assert all(a.description for p in prompts for a in p.arguments or [])
     resources = asyncio.run(server.mcp.list_resources())
     formats = {"application/json": "JSON", "text/markdown": "Markdown"}
-    assert sorted(table("resources")) == sorted(
-        (str(r.uri), formats[r.mime_type]) for r in resources
-    )
-    assert all(r.title and r.description for r in resources)
+    expected_resources = []
+    for resource in resources:
+        assert resource.title and resource.description and resource.mime_type
+        expected_resources.append((str(resource.uri), formats[resource.mime_type]))
+    assert sorted(table("resources")) == sorted(expected_resources)
 
 
 def test_unavailable_reasons_and_legacy_helpers():
@@ -84,10 +86,13 @@ def test_unavailable_reasons_and_legacy_helpers():
 def test_readme_example_replays_through_mcp(gold_adapter):
     call = re.search(r"```python\n(.*?)\n```", README, re.S)
     example = re.search(r"```json\n(.*?)\n```", README, re.S)
+    assert call and example
     assert call.end() < example.start()
     assert len(README[: example.end()].split()) <= 150
     node = ast.parse(call[1], mode="eval").body
-    assert node.func.id == "list_time_entries" and not node.args
+    assert isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    name = node.func.id
+    assert name == "list_time_entries" and not node.args
     args = {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords}
     expected = json.loads(example[1])
 
@@ -105,7 +110,7 @@ def test_readme_example_replays_through_mcp(gold_adapter):
                     "totalPages": 1,
                 },
             )
-            result = await app.client.call_tool(node.func.id, args)
+            result = await app.client.call_tool(name, args)
             assert not result.is_error
             assert json.loads(result.content[0].text) == expected
             assert not app.mutations
@@ -218,9 +223,11 @@ def test_release_versions_and_client_configurations():
         for c in re.findall(r"```json\n(.*?)\n```", clients, re.S)
     ]
     assert len(configs) == 2
-    toml = re.search(r"```toml\n(.*?)\n```", clients, re.S)[1]
-    assert configs[0] == configs[1] == tomllib.loads(toml)["mcp_servers"]["cosmolex"]
-    command = shlex.split(re.search(r"```bash\n(.*?)\n```", clients, re.S)[1])
+    toml = re.search(r"```toml\n(.*?)\n```", clients, re.S)
+    bash = re.search(r"```bash\n(.*?)\n```", clients, re.S)
+    assert toml and bash
+    assert configs[0] == configs[1] == tomllib.loads(toml[1])["mcp_servers"]["cosmolex"]
+    command = shlex.split(bash[1])
     assert command[command.index("--") + 1 :] == [
         configs[0]["command"],
         *configs[0]["args"],

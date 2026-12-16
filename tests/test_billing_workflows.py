@@ -171,11 +171,13 @@ def test_reconcile_two_matters_and_firm_across_pages(gold_adapter):
                     if r["matterId"] == matter
                 ) == Decimal(costs)
                 totals = reconcile(rows, coverage, matter)
+                assert totals is not None
                 assert totals == tuple(map(Decimal, expected))
                 open_amounts.append(totals[2])
 
             rows, coverage = await read_workflow(app, "accounts_receivable_review")
             totals = reconcile(rows, coverage)
+            assert totals is not None
             assert totals == (Decimal("1025.50"), Decimal("300.50"), Decimal("725"))
             assert sum(open_amounts) == totals[2]
             for method, path, query in app.vendor.requests:

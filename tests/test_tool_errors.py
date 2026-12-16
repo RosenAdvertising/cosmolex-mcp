@@ -98,9 +98,12 @@ def test_public_call_tool_preserves_safe_errors_without_transport(monkeypatch):
 
 def test_retired_tool_returns_unsupported_with_safety_reference():
     result = asyncio.run(server.mcp.call_tool("list_banks", {}))
+    assert isinstance(result, CallToolResult)
     assert result.is_error is True
     assert len(result.content) == 1
-    assert result.content[0].text == (
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    assert content.text == (
         "UNSUPPORTED: Unknown tool. Check cosmolex://reference/safety for alternatives."
     )
 
