@@ -6,7 +6,7 @@ forever). There is **no password login**, so the MCP never trips CosmoLex's
 single-session-per-user limit and never logs the user out of their browser.
 
   * One-time consent (browser, at setup): the user authorizes the integration and
-    pastes back the ``code``; ``cosmolex-mcp-setup`` exchanges it for an
+    returns to the loopback callback. Setup exchanges the code for an
     ``access_token`` + ``refresh_token`` (see :func:`build_authorize_url` /
     :func:`exchange_code`).
   * Steady state: this client refreshes its own ``access_token`` with the
@@ -21,36 +21,12 @@ return a paginated envelope ``{page,pageSize,totalCount,items,totalPages}``
 (``documents`` returns a bare list); detail / create / update / delete use the
 RESTful item route ``/v1/{resource}/{id}``.
 
-Verified live 2026-06-28 against the CosmoLex sandbox firm 77 (OAuth host
-``sandbox.cosmolex.com``; data host the ProfitSolv Azure app): the refresh-token
-grant mints a fresh ``access_token`` (HTTP 200 — the no-logout property), ``users``
-returns the real record (``totalCount`` 1), ``documents`` returns a real bare list
-(6 rows), and ``matters``/``clients``/``contacts``/``time-entries``/``expense``/
-``invoices``/``payments`` return HTTP 200 with an empty envelope (the sandbox firm
-is otherwise blank). Coverage was confirmed identical to the verified Rocket Matter
-``/v1`` rebuild (the SAME LCS API): ``transactions`` requires ``bankId``/``matterId``
-("bankId is required when matterId is not provided."), ``codes`` requires
-``matterId`` ("matterId is required."), ``text-shortcuts`` exists but this OAuth
-app/user is not authorized (403), and ``banks``/``coa``/``firm``/``timekeepers``
-are absent (404).
-
-Server-side LIST filters are forwarded ONLY where /v1 honors them — clients
-``name``/``displayName``, matters ``clientId``/``matterName``, time-entries
-``matterId``, transactions/codes ``matterId`` (required); /v1 SILENTLY IGNORES
-filters elsewhere, so those tools are pagination-only and never advertise a filter
-that returns unfiltered data. This filter set and the create→read→update→delete
-round-trips are INHERITED from the Rocket Matter live verification of this same /v1
-API; the blank CosmoLex sandbox firm could not exercise filtered reads or write
-round-trips directly; those behaviors remain unverified for CosmoLex.
-
-COVERAGE: the LCS ``/v1`` API is narrower than the NextGen ``/api/v2`` set the
-previous CosmoLex build used. Resources it does NOT expose (timekeepers, firm
-summary, banks, chart of accounts, accounts-payable, lookups, document actions,
-tasks, timers, calendar, tags, trust, rates, firm roles, tax/discount, phone
-messages, internal chat, workflow, reports, recurring billing, matter templates,
-court rules) are kept as **fail-loud stubs** via :meth:`_not_in_v1` — they raise a
-clear "not in the LCS /v1 API" error instead of silently returning nothing. See
-the module ``COVERAGE_DELTA`` list.
+The supported list filters follow the shared LCS API. The CosmoLex sandbox
+had insufficient data to verify filtered reads or write round trips directly.
+The endpoint for transactions requires either a matter or a bank. Text
+shortcuts require additional permission. Other features such as tasks, timers,
+calendar and trust accounting have no tools. Legacy client methods for
+unavailable operations raise UnsupportedCapability locally.
 """
 
 import json
@@ -108,6 +84,10 @@ class AuthorizationRejected(SafeToolFailure, RuntimeError):
     reason = "authorization_rejected"
 
 
+class PermissionDenied(AuthorizationRejected):
+    reason = "permission_denied"
+
+
 class VendorHTTPFailure(SafeToolFailure):
     reason = "vendor_http_failure"
 
@@ -146,6 +126,10 @@ class RateLimited(SafeToolFailure):
 
 class TransportFailure(SafeToolFailure):
     reason = "transport_failure"
+
+
+class AuthorizationTransportFailure(TransportFailure):
+    reason = "authorization_transport_failure"
 
 
 class InvalidVendorResponse(SafeToolFailure):
@@ -247,25 +231,8 @@ _ERROR_ENVELOPE_KEYS = (
     "exception",
 )
 
-# Tools whose capability the LCS /v1 API does not expose (kept as fail-loud stubs).
-# Surfaced as unsupported capabilities — NOT silently dropped.
-COVERAGE_DELTA = [
-    "list_timekeepers (billable-time summary)",
-    "get_firm_summary",
-    "list_banks",
-    "list_chart_of_accounts",
-    "generate_invoice / list_billable_items / approve_invoice (the /api/v2 2-step billing flow)",
-    "get_invoice_allocations",
-    "document actions: get_document_default_app / get_document_download_url / "
-    "get_document_upload_url / delete_document (/v1 documents is read-only list)",
-    "Accounts Payable: list/get/create/update/delete bills, AP payments, vendors (12 tools)",
-    "Lookups: all 17 (new-matter/contact/expense/invoice/time/transaction defaults, labels, suggestions)",
-    "Codes: get_task_codes / get_activity_codes split (only the combined get_codes is in /v1)",
-    "Text shortcuts (endpoint exists in /v1 but this OAuth app/user is not authorized -> 403)",
-    "Not in /v1 at all: tasks, timers, calendar, tags, trust, rates, firm roles, "
-    "tax/discount/surcharge/interest, phone messages, internal chat, workflow, "
-    "reports, recurring billing, matter templates, court rules, global search",
-]
+DEFAULT_PAGE_SIZE = 25
+MAX_PAGE_SIZE = 200
 
 
 def _load_tokens() -> dict:
@@ -357,11 +324,11 @@ def exchange_code(
                 "code": code,
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
-            timeout=30,
+            timeout=_HTTP_TIMEOUT,
             allow_redirects=False,
         )
     except requests.RequestException:
-        raise TransportFailure(
+        raise AuthorizationTransportFailure(
             "CosmoLex authorization request outcome is unknown. Check whether authorization completed before retrying."
         ) from None
     if not resp.ok:
@@ -442,11 +409,11 @@ class LCSClient:
                         "refresh_token": refresh_token,
                     },
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
-                    timeout=30,
+                    timeout=_HTTP_TIMEOUT,
                     allow_redirects=False,
                 )
             except requests.RequestException:
-                raise TransportFailure(
+                raise AuthorizationTransportFailure(
                     "CosmoLex authorization request outcome is unknown. Check whether authorization completed before retrying."
                 ) from None
             if not resp.ok:
@@ -455,7 +422,7 @@ class LCSClient:
                     resp.status_code,
                 )
                 if resp.status_code == 403:
-                    raise AuthorizationRejected(
+                    raise PermissionDenied(
                         "CosmoLex access denied: the connected account lacks permission for this action (or the authorization expired; re-run cosmolex-mcp-setup if so)."
                     )
                 if resp.status_code in (400, 401):
@@ -579,9 +546,11 @@ class LCSClient:
                 "CosmoLex authorization expired or was rejected. Re-run cosmolex-mcp-setup to reconnect."
             )
         if resp.status_code == 403:
-            return AuthorizationRejected(
+            return PermissionDenied(
                 "CosmoLex access denied: the connected account lacks permission for this action (or the authorization expired; re-run cosmolex-mcp-setup if so)."
             )
+        if resp.status_code == 501:
+            return UnsupportedCapability("CosmoLex does not implement this operation.")
         if resp.status_code == 404:
             return RecordNotFound(
                 "CosmoLex resource was not found. Check the requested record."
@@ -601,8 +570,10 @@ class LCSClient:
 
     # ── Generic resource operations ──────────────────────────────────────────
 
-    def _list(self, resource: str, page: int = 1, page_size: int = 25, **params):
-        """GET a list endpoint -> the paginated envelope (or bare list for documents).
+    def _list(
+        self, resource: str, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE, **params
+    ) -> dict:
+        """Return a bounded page, wrapping bare document lists in an items object.
 
         ``page`` / ``pageSize`` are the live-confirmed pagination params; extra
         non-None query params (filters) pass through unchanged. The response is
@@ -611,18 +582,37 @@ class LCSClient:
         if page < 1:
             logger.warning("list_request_rejected reason=page_below_minimum")
             raise InvalidToolArgument("page", "an integer greater than or equal to 1")
-        if not 1 <= page_size <= 200:
+        if not 1 <= page_size <= MAX_PAGE_SIZE:
             logger.warning("list_request_rejected reason=page_size_out_of_range")
-            raise InvalidToolArgument("page_size", "an integer from 1 to 200")
+            raise InvalidToolArgument("page_size", f"an integer from 1 to {MAX_PAGE_SIZE}")
         query: dict = {"page": page, "pageSize": page_size}
         query.update({k: v for k, v in params.items() if v is not None})
         data = self._json_or_raise(self._send("GET", resource, params=query))
         if isinstance(data, list):
-            return data[:page_size]
-        if isinstance(data, dict) and isinstance(data.get("items"), list):
-            data = dict(data)
-            data["items"] = data["items"][:page_size]
-        return data
+            data = {"items": data}
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise InvalidVendorResponse()
+
+        items = data["items"][:page_size]
+        pages = data.get("totalPages")
+        count = data.get("totalCount")
+        truncated = len(data["items"]) > page_size
+        # totalPages is authoritative even when the current page is short.
+        # A local cap can hide rows in this page that the next page cannot recover.
+        more = None
+        if not truncated:
+            if type(pages) is int and pages >= 0:
+                more = page < pages
+            elif type(count) is int and count >= 0:
+                more = (page - 1) * page_size + len(items) < count
+            elif len(items) < page_size:
+                more = False
+        meta = {"returned": len(items), "requested_limit": page_size, "has_more": more}
+        if more:
+            meta["next_page"] = page + 1
+        if truncated:
+            meta["truncated"] = True
+        return {**data, "items": items, "meta": meta}
 
     @staticmethod
     def _is_error_envelope(data: dict) -> bool:
@@ -757,11 +747,7 @@ class LCSClient:
         return {"success": True}
 
     def _not_in_v1(self, capability: str) -> SafeToolFailure:
-        """Standard fail-loud error for a capability the LCS /v1 API lacks.
-
-        Never returns a false success — the tool raises so the gap is visible
-        Kept registered to report the unsupported API capability; see ``COVERAGE_DELTA``.
-        """
+        """Reject a legacy client call locally. These methods are absent from MCP."""
         logger.warning("capability_rejected reason=not_in_vendor_api")
         return UnsupportedCapability(
             f"{capability} is not available in the ProfitSolv LCS /v1 Integration API."
@@ -772,7 +758,7 @@ class LCSClient:
     def list_matters(
         self,
         page: int = 1,
-        page_size: int = 25,
+        page_size: int = DEFAULT_PAGE_SIZE,
         client_id: str | None = None,
         matter_name: str | None = None,
     ):
@@ -808,7 +794,7 @@ class LCSClient:
     def list_clients(
         self,
         page: int = 1,
-        page_size: int = 25,
+        page_size: int = DEFAULT_PAGE_SIZE,
         name: str | None = None,
         display_name: str | None = None,
     ):
@@ -842,7 +828,7 @@ class LCSClient:
 
     # ═════════════════════════════ Contacts ═════════════════════════════════
 
-    def list_contacts(self, page: int = 1, page_size: int = 25):
+    def list_contacts(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List contacts (``GET /v1/contacts``) -> paginated envelope."""
         return self._list("contacts", page=page, page_size=page_size)
 
@@ -864,7 +850,7 @@ class LCSClient:
         self,
         matter_id: str | None = None,
         page: int = 1,
-        page_size: int = 25,
+        page_size: int = DEFAULT_PAGE_SIZE,
     ):
         """List time entries (``GET /v1/time-entries``) -> paginated envelope.
 
@@ -893,7 +879,7 @@ class LCSClient:
     # ═════════════════════════════ Expenses ═════════════════════════════════
     # Note the SINGULAR /v1 path: ``/v1/expense`` (plural ``/v1/expenses`` 404s).
 
-    def list_expenses(self, page: int = 1, page_size: int = 25):
+    def list_expenses(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List expense cards (``GET /v1/expense``) -> paginated envelope.
 
         /v1 honors NO server-side filters on expense — even ``matterId`` is silently
@@ -917,7 +903,7 @@ class LCSClient:
     # ═════════════════════════════ Invoices ═════════════════════════════════
     # Update verb is PATCH (not PUT) for invoices, per the live OPTIONS probe.
 
-    def list_invoices(self, page: int = 1, page_size: int = 25):
+    def list_invoices(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List invoices (``GET /v1/invoices``) -> paginated envelope."""
         return self._list("invoices", page=page, page_size=page_size)
 
@@ -955,7 +941,7 @@ class LCSClient:
     # ═════════════════════════════ Payments ═════════════════════════════════
     # /v1/payments supports GET (list) + POST (create); no item detail route.
 
-    def list_payments(self, page: int = 1, page_size: int = 25):
+    def list_payments(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List payments (``GET /v1/payments``) -> paginated envelope."""
         return self._list("payments", page=page, page_size=page_size)
 
@@ -974,7 +960,7 @@ class LCSClient:
         matter_id: str | None = None,
         bank_id: str | None = None,
         page: int = 1,
-        page_size: int = 25,
+        page_size: int = DEFAULT_PAGE_SIZE,
     ):
         """List bank transactions (``GET /v1/transactions``).
 
@@ -1021,8 +1007,8 @@ class LCSClient:
     # ═════════════════════════════ Documents ════════════════════════════════
     # /v1/documents is read-only (GET list, bare array; no item route).
 
-    def list_documents(self, page: int = 1, page_size: int = 25):
-        """List documents (``GET /v1/documents``) -> a list (firm-wide).
+    def list_documents(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
+        """Wrap the firm-wide document array in a paginated envelope.
 
         /v1 documents is read-only and exposes no confirmed server-side filter (the
         endpoint returned an unfiltered list in testing), so no ``matter_id`` filter
@@ -1046,7 +1032,7 @@ class LCSClient:
     # /v1/users is read-only (GET list + GET detail). Users ARE the firm's
     # timekeepers (each carries a defaultRate + roles).
 
-    def list_users(self, page: int = 1, page_size: int = 25):
+    def list_users(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List users / timekeepers (``GET /v1/users``) -> paginated envelope."""
         return self._list("users", page=page, page_size=page_size)
 
@@ -1086,7 +1072,7 @@ class LCSClient:
     # ═══════════════════════════ Text Shortcuts ═════════════════════════════
     # The endpoint exists in /v1 but this OAuth app/user is not authorized (403).
 
-    def list_text_shortcuts(self, page: int = 1, page_size: int = 25):
+    def list_text_shortcuts(self, page: int = 1, page_size: int = DEFAULT_PAGE_SIZE):
         """List text shortcuts (``GET /v1/text-shortcuts``).
 
         The endpoint exists in /v1 but the scoped OAuth app/user is currently not

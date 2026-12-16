@@ -16,6 +16,7 @@ venv/
 *.pem
 testenv*
 *.json
+!server.json
 !pyproject.toml
 !renovate.json
 

@@ -9,15 +9,13 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as distribution_version
 from typing import Any
 
 import httpx2 as httpx
 import pytest
 import requests
 
-from cosmolex_mcp import server
+from cosmolex_mcp import __version__, server
 from cosmolex_mcp.client import LCSClient
 
 
@@ -149,7 +147,9 @@ def test_read_tool_runs_against_the_vendor_send_mock(monkeypatch) -> None:
     )
     result = _result(response)
     assert result["isError"] is False
-    assert json.loads(result["content"][0]["text"]) == vendor_payload
+    assert json.loads(result["content"][0]["text"]) == {
+        **vendor_payload, "meta": {"returned": 1, "requested_limit": 25, "has_more": False}
+    }
 
 
 def test_requests_are_stateless_and_omit_session_id() -> None:
@@ -284,7 +284,7 @@ def test_get_and_delete_are_rejected_and_discover_advertises_version() -> None:
     result = _result(discover)
     assert PROTOCOL_VERSION in result["supportedVersions"]
     server_info = result["_meta"][SERVER_INFO_META_KEY]
-    assert server_info["version"] == distribution_version("cosmolex-mcp")
+    assert server_info["version"] == __version__
     assert server_info["version"]
     assert server.mcp.name == "cosmolex"
     assert server.mcp.title == "CosmoLex"
@@ -346,14 +346,6 @@ def test_uppercase_localhost_is_non_loopback(monkeypatch) -> None:
     assert "COSMOLEX_MCP_ALLOWED_HOSTS" in str(caught.value)
 
 
-def test_version_fallback_without_installed_distribution(monkeypatch) -> None:
-    def missing(name: str):
-        raise PackageNotFoundError(name)
-
-    monkeypatch.setattr(server, "distribution_version", missing)
-    assert server._package_version() == "0.0.0+local"
-
-
 def test_fresh_import_without_installed_distribution() -> None:
     script = (
         "import importlib.metadata as md; "
@@ -362,7 +354,7 @@ def test_fresh_import_without_installed_distribution() -> None:
         "(_ for _ in ()).throw(md.PackageNotFoundError(name)) "
         "if name == 'cosmolex-mcp' else _orig(name, *a, **k); "
         "import cosmolex_mcp.server as s; "
-        "print(s._package_version())"
+        "print(s.mcp.version)"
     )
     env = {
         **os.environ,
@@ -377,7 +369,7 @@ def test_fresh_import_without_installed_distribution() -> None:
         env=env,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "0.0.0+local"
+    assert proc.stdout.strip() == __version__
 
 
 def test_concurrent_refresh_calls_vendor_once(monkeypatch, tmp_path) -> None:
